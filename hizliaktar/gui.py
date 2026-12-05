@@ -156,8 +156,8 @@ class App(ttk.Frame):
         ttk.Label(
             tab,
             text=(
-                "Telefona uygulama kurmadan dosya alıp göndermek için web portalını başlat.\n"
-                "Telefonun tarayıcısına aşağıdaki adresi yaz. Aynı Wi-Fi ağında olmanız yeterli."
+                "Telefona uygulama kurmadan dosya göndermek için portalı başlat,\n"
+                "sonra telefonun kamerasıyla çıkan QR kodu okut. Aynı Wi-Fi ağında olmanız yeterli."
             ),
             justify="left",
         ).pack(anchor="w")
@@ -185,6 +185,44 @@ class App(ttk.Frame):
         entry = ttk.Entry(url, textvariable=self.var_web_url, state="readonly")
         entry.pack(side="left", fill="x", expand=True, padx=6)
         ttk.Button(url, text="Kopyala", command=self._copy_url).pack(side="left")
+
+        # QR kod alanı: portal başlatılınca doldurulur
+        self.qr_canvas = tk.Canvas(tab, width=240, height=240, highlightthickness=0,
+                                   background="#ffffff")
+        self.qr_canvas.pack(pady=(16, 0))
+        self.qr_hint = ttk.Label(tab, text="", foreground="#777")
+        self.qr_hint.pack(pady=(6, 0))
+
+    def _draw_qr(self, url: str) -> None:
+        """QR kodu doğrudan Canvas'a çizer (ek görüntü kütüphanesi gerekmez)."""
+        from . import qr as qrmod
+
+        canvas = self.qr_canvas
+        canvas.delete("all")
+        if not url:
+            canvas.configure(width=240, height=240)
+            return
+        matrix = qrmod.make_matrix(url, "M")
+        size = len(matrix)
+        quiet = 2
+        scale = max(3, min(8, 240 // (size + 2 * quiet)))
+        total = (size + 2 * quiet) * scale
+        canvas.configure(width=total, height=total)
+        canvas.create_rectangle(0, 0, total, total, fill="#ffffff", outline="")
+        for row in range(size):
+            # Aynı satırdaki komşu koyu modülleri tek dikdörtgende birleştir
+            col = 0
+            while col < size:
+                if not matrix[row][col]:
+                    col += 1
+                    continue
+                start = col
+                while col < size and matrix[row][col]:
+                    col += 1
+                x0 = (start + quiet) * scale
+                x1 = (col + quiet) * scale
+                y0 = (row + quiet) * scale
+                canvas.create_rectangle(x0, y0, x1, y0 + scale, fill="#000000", outline="")
 
     # ------------------------------------------------------------------
     # Küçük yardımcılar
@@ -383,9 +421,11 @@ class App(ttk.Frame):
             self.portal = None
             self.web_button.configure(text="Portalı başlat")
             self.var_web_url.set("—")
+            self.qr_hint.configure(text="")
+            self._draw_qr("")
             return
 
-        from .webportal import create_portal
+        from .webportal import create_portal, generate_token, portal_url
 
         try:
             server = create_portal(
@@ -393,6 +433,7 @@ class App(ttk.Frame):
                 port=int(self.var_web_port.get()),
                 pin=self.var_pin.get().strip() or None,
                 allow_upload=True,
+                token=generate_token(),
             )
         except OSError as exc:
             messagebox.showerror("HızlıAktar", f"Portal açılamadı:\n{exc}")
@@ -402,8 +443,11 @@ class App(ttk.Frame):
         self.portal_thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.3}, daemon=True)
         self.portal_thread.start()
         self.web_button.configure(text="Portalı durdur")
-        self.var_web_url.set(f"http://{local_ip()}:{server.server_address[1]}/")
-        self.var_status.set("web portalı açık")
+        url = portal_url(server)
+        self.var_web_url.set(url)
+        self._draw_qr(url)
+        self.qr_hint.configure(text="Telefonun kamerasını QR koda tut, çıkan bağlantıyı aç")
+        self.var_status.set("telefon portalı açık")
 
     # ------------------------------------------------------------------
     # Olay kuyruğu (ana iş parçacığı)

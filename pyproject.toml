@@ -29,6 +29,10 @@ dependencies = []
 [project.optional-dependencies]
 # AES-256-GCM şifreleme (--sifrele) için
 sifreleme = ["cryptography>=41"]
+# Testlerin tamamını çalıştırmak için: QR'ı bağımsız bir kütüphaneyle
+# karşılaştırmak ve gerçek bir çözücüyle geri okumak. Uygulamanın kendisi
+# bunların hiçbirini kullanmaz.
+test = ["cryptography>=41", "qrcode>=7", "opencv-python-headless>=4", "numpy>=1.24"]
 
 [project.scripts]
 hizliaktar = "hizliaktar.cli:main"

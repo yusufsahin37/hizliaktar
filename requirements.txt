@@ -1,7 +1,19 @@
 # HızlıAktar'ın çekirdek işlevleri için HİÇBİR ek paket gerekmez.
 # Python 3.9+ ile doğrudan çalışır:
-#     python -m hizliaktar al
+#     python -m hizliaktar telefon
 #
-# Aşağıdaki paket yalnızca isteğe bağlı AES-256-GCM şifreleme (--sifrele) için:
-#     pip install -r requirements.txt
+# Aşağıdakiler isteğe bağlıdır:
+#
+#   cryptography  -> AES-256-GCM şifreleme (--sifrele)
+#
+# Yalnızca testlerin tamamını çalıştırmak için (uygulama bunları kullanmaz):
+#
+#   qrcode                   -> QR kodu bağımsız bir kütüphaneyle karşılaştırma
+#   opencv-python-headless   -> üretilen QR'ı gerçek bir çözücüyle geri okuma
+#   numpy                    -> çözücü testinde görüntü oluşturma
+#
+# Hepsini kurmak için:  pip install -r requirements.txt
 cryptography>=41
+qrcode>=7
+opencv-python-headless>=4
+numpy>=1.24

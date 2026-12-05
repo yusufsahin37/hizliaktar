@@ -410,7 +410,11 @@ def cmd_discover(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_web(args: argparse.Namespace) -> int:
-    from .webportal import run_portal
+    from .webportal import generate_token, run_portal
+
+    token = None
+    if not args.open:
+        token = args.key or generate_token()
 
     return run_portal(
         directory=args.dir,
@@ -418,6 +422,24 @@ def cmd_web(args: argparse.Namespace) -> int:
         pin=args.pin,
         allow_upload=not args.read_only,
         bind=args.bind,
+        token=token,
+        show_qr=not args.no_qr,
+    )
+
+
+def cmd_phone(args: argparse.Namespace) -> int:
+    """Tek komut: telefondan dosya göndermek için QR'lı portal."""
+    from .webportal import generate_token, run_portal
+
+    print(bold("Telefondan dosya göndermek için QR kodu okut:"))
+    return run_portal(
+        directory=args.dir,
+        port=args.port,
+        pin=None,
+        allow_upload=True,
+        bind="0.0.0.0",
+        token=None if args.open else generate_token(),
+        show_qr=True,
     )
 
 
@@ -442,7 +464,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hizliaktar",
         description="HızlıAktar - aynı Wi-Fi ağındaki cihazlar arasında hızlı ve güvenilir dosya aktarımı.",
-        epilog="Örnek:  python -m hizliaktar al      |      python -m hizliaktar gonder video.mp4",
+        epilog=(
+            "Örnekler:\n"
+            "  python -m hizliaktar telefon            telefondan göndermek için QR'lı portal\n"
+            "  python -m hizliaktar al                 bilgisayarda dosya almaya başla\n"
+            "  python -m hizliaktar gonder video.mp4   ağdaki alıcıya gönder\n"
+            "  python -m hizliaktar arayuz             grafik arayüz"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"HızlıAktar {__version__}")
     subs = parser.add_subparsers(dest="command", metavar="komut")
@@ -483,12 +512,28 @@ def build_parser() -> argparse.ArgumentParser:
     find.add_argument("--udp-port", type=int, default=DEFAULT_UDP_PORT, help="keşif için UDP portu")
     find.set_defaults(func=cmd_discover)
 
-    # --- web ---
-    web = subs.add_parser("web", help="telefon/tarayıcı portalı (kurulum gerektirmez)")
+    # --- telefon (en kısa yol) ---
+    phone = subs.add_parser(
+        "telefon",
+        aliases=["phone"],
+        help="telefondan dosya göndermek için QR'lı portal aç (en kolay yol)",
+    )
+    phone.add_argument("-d", "--dir", default="alinanlar", help="dosyaların kaydedileceği klasör")
+    phone.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT, help="HTTP portu")
+    phone.add_argument("--open", "--acik", dest="open", action="store_true",
+                       help="erişim anahtarı kullanma (ağdaki herkes erişebilir)")
+    phone.set_defaults(func=cmd_phone)
+
+    # --- web (ayrıntılı) ---
+    web = subs.add_parser("web", help="telefon/tarayıcı portalı (ayrıntılı seçenekler)")
     web.add_argument("-d", "--dir", default=".", help="paylaşılacak klasör")
     web.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT, help=f"HTTP portu (öntanımlı {DEFAULT_HTTP_PORT})")
     web.add_argument("--pin", help="tarayıcıda sorulacak parola (kullanıcı adı: hizliaktar)")
-    web.add_argument("--read-only", action="store_true", help="yüklemeyi kapat, sadece indirme")
+    web.add_argument("--key", "--anahtar", dest="key", help="erişim anahtarını kendin belirle")
+    web.add_argument("--open", "--acik", dest="open", action="store_true",
+                     help="erişim anahtarı kullanma (ağdaki herkes erişebilir)")
+    web.add_argument("--no-qr", action="store_true", help="QR kodu gösterme")
+    web.add_argument("--read-only", action="store_true", help="göndermeyi kapat, sadece indirme")
     web.add_argument("--bind", default="0.0.0.0", help="dinlenecek adres")
     web.set_defaults(func=cmd_web)
 

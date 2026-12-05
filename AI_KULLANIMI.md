@@ -91,6 +91,48 @@ Son iki satır, yapay zekânın ürettiği kodu olduğu gibi kabul etmemenin ned
 gerekli olduğunu gösteriyor: ikisi de testler çalıştırılmadan görünmeyen
 sorunlardı.
 
+## 4b. İkinci tur: telefondan gönderimi basitleştirmek
+
+İlk sürümü denedikten sonra telefon tarafının fazla adımlı olduğunu gördüm:
+adresi elle yazmak, sonra tarayıcının parola kutusunu doldurmak. Yapay zekâya
+"bunu tek dokunuşa nasıl indiririm?" diye sordum. Çıkan çözüm iki parçalı
+oldu: adrese gömülü **erişim anahtarı** (parola kutusu kalkar) ve terminale
+basılan bir **QR kod** (adres yazmak kalkar).
+
+QR kodu için hazır kütüphane (`qrcode`) yerine sıfırdan yazmaya karar verdim,
+çünkü projenin "ek paket gerektirmez" özelliği benim için önemliydi. Bu, tüm
+projenin en zor kısmı oldu ve iyi bir hata ayıklama örneği çıkardı.
+
+**Doğrulama stratejisi.** "QR kod üretildi, herhalde doğrudur" denemez; yanlış
+bir QR hiç okunmaz. İki bağımsız doğrulama kurdum:
+1. `qrcode` kütüphanesini **yalnızca testte** kullanıp matrisi modül modül
+   karşılaştırmak,
+2. OpenCV'nin QR **çözücüsüyle** ürettiğimiz kodu geri okuyup metnin aynı
+   çıktığını görmek.
+
+İlk çalıştırmada 383 modül farklıydı. Hatayı tek seferde bulmak yerine
+farkların *nerede* olduğunu yazdıran küçük bir teşhis betiği yazdım; sorunlar
+sırayla ortaya çıktı:
+
+| Sorun | Nasıl bulundu | Sebep |
+|---|---|---|
+| Sürümler uyuşmuyordu | referans 25x25, bizimki 29x29 | Referans kütüphane veriyi alfanumerik/sayısal parçalara bölerek optimize ediyordu, biz yalnız byte modu kullanıyoruz. Hata değil; karşılaştırmada referansı byte moduna zorlamak gerekti. |
+| 21 farkın tamamı format alanındaydı | teşhis betiği farkları alanlara göre grupladı | Format bilgisinin iki kopyası **satır/sütun olarak terstir**: bizim satır 8'imiz referansın sütun 8'iydi. Kaynak olarak aldığım imzada ilk parametre sütundu, bende satır. |
+| Sürüm 1 doğru, sürüm 3 tamamen yanlış | sürümleri tek tek tarayınca ortaya çıktı | Dolgu baytları `0xEC` yerine `0x11` ile başlıyordu. Sıra, kod kelimesi sayısının tekliğine bağlanmıştı; sürüm 1'de bu sayı çift olduğu için hata **tesadüfen** görünmüyordu. |
+| Bazı sürümlerde farklı maske seçiliyordu | farklarda "FORMAT: 14" deseni | Maske seçimi politikası farkı: biz cezayı gerçek format bitleri yazıldıktan sonra hesaplıyoruz (standardın yaklaşımı), referans kütüphane format alanını sıfır kabul ediyor. **Bu bir hata değil** — kullanılan maske format bitlerine yazıldığı için okuyucu onu kendisi çözer. |
+
+Son satır önemli bir ders oldu: referansla fark, otomatik olarak "benim kodum
+yanlış" demiyor. Doğru tepki, farkın *sebebini* anlayıp testi yeniden
+tasarlamak oldu — maskeyi sabitleyip karşılaştırmak (kodlamanın doğruluğunu
+kanıtlar) ve ayrıca gerçek bir çözücüyle okumak (okunabilirliği kanıtlar).
+
+Bu turda bulunan bir kusur daha: portal, reddedilen bir yüklemede istek
+gövdesini okumadan hata dönüyordu. İstemci göndermeye devam ettiği için
+bağlantı sıfırlanıyor ve telefon hata mesajını hiç görmüyordu. Çözüm, hata
+yanıtından önce gövdeyi makul bir sınıra kadar boşaltmak oldu
+(`_drain_body`). Bunu da testler yakaladı: Windows'ta `ConnectionAbortedError`
+olarak düştü.
+
 ## 5. Test aşaması
 
 Yapay zekaya "bu kodu nasıl kırarsın?" diye soruldu ve verdiği senaryolar
@@ -102,12 +144,12 @@ teste dönüştürüldü:
 - bozuk / yarı bozuk / tamamlanmış `.hzpart` dosyaları
 - aynı boyutta farklı içerik (var olan dosya korunmalı)
 
-Toplam 69 test; tamamı geçiyor.
+Toplam 119 test; tamamı geçiyor.
 
 ## 6. Sunumda anlatacaklarım
 
 Kodun hangi kısmını neden yazdığımı açıklayabilmem değerlendirmenin temel
-kriteri olduğu için, sunumda şu dört noktaya odaklanacağım:
+kriteri olduğu için, sunumda şu beş noktaya odaklanacağım:
 
 1. **Neden çerçeveleme gerekiyor?** TCP'nin mesaj sınırı olmaması ve 9 baytlık
    başlığın (`HZAK` + tür + uzunluk) bu sorunu nasıl çözdüğü.
@@ -118,6 +160,10 @@ kriteri olduğu için, sunumda şu dört noktaya odaklanacağım:
    canlı gösterimi.
 4. **Hız için ne yapıldı?** Ham bayt yolu, `readinto` ile kopyasız okuma,
    4 MiB soket tamponu ve paralel akışların etkisi.
+5. **Telefondan gönderim neden tek dokunuş?** QR kodun içinde erişim
+   anahtarının olması ve QR kodun nasıl üretildiği (Reed-Solomon ile hata
+   düzeltme, maske seçimi). Canlı gösterim: terminaldeki QR'ı telefonla
+   okutup bir fotoğraf göndermek.
 
 ## 7. Değerlendirme: yapay zeka ne işe yaradı, ne işe yaramadı
 
