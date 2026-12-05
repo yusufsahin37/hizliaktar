@@ -1,0 +1,1 @@
+"""HızlıAktar test paketi."""

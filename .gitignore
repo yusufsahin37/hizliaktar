@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Sanal ortamlar
+.venv/
+venv/
+env/
+ENV/
+
+# HızlıAktar çalışma dosyaları
+alinanlar/
+*.hzpart
+
+# Test / araç çıktıları
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Editör ve işletim sistemi
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

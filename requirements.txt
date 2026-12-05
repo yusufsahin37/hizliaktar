@@ -1,0 +1,7 @@
+# HızlıAktar'ın çekirdek işlevleri için HİÇBİR ek paket gerekmez.
+# Python 3.9+ ile doğrudan çalışır:
+#     python -m hizliaktar al
+#
+# Aşağıdaki paket yalnızca isteğe bağlı AES-256-GCM şifreleme (--sifrele) için:
+#     pip install -r requirements.txt
+cryptography>=41
