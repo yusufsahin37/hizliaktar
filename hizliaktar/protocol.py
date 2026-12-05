@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import enum
 import json
+import os
 import socket
 import struct
 from typing import Any, Dict, Tuple
@@ -92,6 +93,37 @@ class RemoteError(Exception):
 # ---------------------------------------------------------------------------
 # Soket ayarları
 # ---------------------------------------------------------------------------
+
+def set_address_reuse(sock: socket.socket) -> None:
+    """Adres yeniden kullanımını platforma uygun biçimde ayarlar.
+
+    Bu ayrım önemli, çünkü ``SO_REUSEADDR`` iki işletim sisteminde **farklı
+    şey** yapar:
+
+    - POSIX'te: kapanmış bir sunucunun portunu TIME_WAIT beklemeden yeniden
+      açmaya yarar; başka bir sürecin aynı porta bağlanmasına izin vermez.
+    - Windows'ta: başka bir süreç aynı adrese **sessizce** bağlanabilir ve
+      gelen bağlantılar iki süreç arasında paylaşılır.
+
+    İkincisi gerçek bir soruna yol açıyordu: iki portal (ya da iki alıcı)
+    aynı portta çalıştığında hata verilmiyor, istekler rastgele birine
+    düşüyor ve kullanıcı "erişim anahtarı geçersiz" gibi anlamsız hatalar
+    görüyordu. Bu yüzden Windows'ta ``SO_EXCLUSIVEADDRUSE`` kullanılır:
+    ikinci bağlanma denemesi açık bir "adres kullanımda" hatası verir.
+    """
+    if os.name == "nt":
+        option = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if option is not None:
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, option, 1)
+            except OSError:  # pragma: no cover
+                pass
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    except OSError:  # pragma: no cover
+        pass
+
 
 def tune_socket(sock: socket.socket) -> None:
     """Soketi yüksek hızlı aktarım için ayarlar.

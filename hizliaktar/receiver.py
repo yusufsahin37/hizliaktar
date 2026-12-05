@@ -46,6 +46,7 @@ from .protocol import (
     recv_into_exact,
     send_control,
     send_error,
+    set_address_reuse,
     tune_socket,
 )
 from .transfer import (
@@ -156,9 +157,13 @@ class Receiver:
         """Dinlemeye başlar ve kullanılan portu döner."""
         self.dest.mkdir(parents=True, exist_ok=True)
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind((self.host, self.port))
-        server.listen(32)
+        try:
+            set_address_reuse(server)
+            server.bind((self.host, self.port))
+            server.listen(32)
+        except OSError:
+            server.close()  # port doluysa soketi sızdırma
+            raise
         server.settimeout(0.5)
         self.port = server.getsockname()[1]
         self._server = server

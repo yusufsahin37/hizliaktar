@@ -27,7 +27,12 @@ import time
 import uuid
 from typing import Dict, List, Optional, Tuple
 
-from .protocol import DEFAULT_TCP_PORT, DEFAULT_UDP_PORT, PROTOCOL_VERSION
+from .protocol import (
+    DEFAULT_TCP_PORT,
+    DEFAULT_UDP_PORT,
+    PROTOCOL_VERSION,
+    set_address_reuse,
+)
 
 #: Bu süreci tanımlayan kimlik - kendi yayınımızı kendimiz bulmayalım diye
 INSTANCE_ID = uuid.uuid4().hex[:12]
@@ -158,7 +163,7 @@ class DiscoveryResponder(threading.Thread):
 
     def run(self) -> None:  # pragma: no cover - ağ bağımlı
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        set_address_reuse(sock)
         try:
             sock.bind(("", self.udp_port))
         except OSError as exc:
@@ -203,7 +208,7 @@ def discover(timeout: float = 2.0, udp_port: int = DEFAULT_UDP_PORT) -> List[Pee
     """
     request = json.dumps({"t": _DISCOVER, "id": INSTANCE_ID, "version": PROTOCOL_VERSION}).encode("utf-8")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    set_address_reuse(sock)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("", 0))
     sock.settimeout(0.3)

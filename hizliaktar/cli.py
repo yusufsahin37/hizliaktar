@@ -249,6 +249,13 @@ def cmd_receive(args: argparse.Namespace) -> int:
         receiver.start()
     except OSError as exc:
         print(red(f"Dinleme başlatılamadı: {exc}"), file=sys.stderr)
+        print(
+            dim(
+                f"  {args.port} portu kullanımda olabilir. Başka bir alıcı çalışıyorsa\n"
+                f"  onu Ctrl+C ile kapat, ya da farklı bir port seç: --port {args.port + 1}"
+            ),
+            file=sys.stderr,
+        )
         return 2
 
     printer = ProgressPrinter(Progress(), enabled=not args.no_progress)
@@ -431,7 +438,8 @@ def cmd_phone(args: argparse.Namespace) -> int:
     """Tek komut: telefondan dosya göndermek için QR'lı portal."""
     from .webportal import generate_token, run_portal
 
-    print(bold("Telefondan dosya göndermek için QR kodu okut:"))
+    # Başlık satırı yazdırılmaz: portal açılamazsa (ör. port dolu) yanıltıcı
+    # olur. run_portal, başarıyla açıldığında zaten yönlendirici bir çıktı verir.
     return run_portal(
         directory=args.dir,
         port=args.port,

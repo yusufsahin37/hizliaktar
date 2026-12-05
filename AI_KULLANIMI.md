@@ -126,6 +126,60 @@ yanlış" demiyor. Doğru tepki, farkın *sebebini* anlayıp testi yeniden
 tasarlamak oldu — maskeyi sabitleyip karşılaştırmak (kodlamanın doğruluğunu
 kanıtlar) ve ayrıca gerçek bir çözücüyle okumak (okunabilirliği kanıtlar).
 
+## 4c. Gerçek kullanımda çıkan hata: sessiz port çakışması
+
+Projeyi telefonla ilk denediğimde "Erişim anahtarı geçersiz" hatası aldım.
+Anahtar doğruydu, QR doğruydu; yine de olmuyordu. Hatayı bulmamı sağlayan şey
+portalın kendi erişim kaydı oldu:
+
+```
+192.168.0.122 "GET /?k=nkZI-5H5 HTTP/1.1" 403 -
+192.168.0.122 "GET /?k=WZuyuQn8 HTTP/1.1" 403 -
+```
+
+Telefon iki farklı anahtarla gelmişti, portal ise üçüncü bir anahtar
+bekliyordu. `netstat` durumu netleştirdi:
+
+```
+TCP  0.0.0.0:50507  LISTENING  13264
+TCP  0.0.0.0:50507  LISTENING   8256
+```
+
+**İki süreç aynı portu birlikte dinliyordu.** Sebep, `SO_REUSEADDR` seçeneğinin
+Linux ve Windows'ta farklı anlama gelmesi:
+
+- POSIX'te: kapanmış bir sunucunun portunu TIME_WAIT beklemeden yeniden
+  açmaya yarar; başka bir sürecin aynı porta bağlanmasına **izin vermez**.
+- Windows'ta: başka bir süreç aynı adrese **sessizce** bağlanabilir ve gelen
+  bağlantılar süreçler arasında paylaşılır.
+
+Yani ikinci portalı başlattığımda "port kullanımda" hatası almamıştım; istekler
+rastgele iki portal arasında dağılıyor, yarısı yanlış anahtar bekleyen sürece
+düşüyordu. Çözüm, Windows'ta `SO_EXCLUSIVEADDRUSE` kullanmak oldu
+(`protocol.set_address_reuse`); artık ikinci portal açık bir hata veriyor:
+
+```
+Portal açılamadı: [WinError 10048] ...
+  50507 portu kullanımda görünüyor. Muhtemelen başka bir portal
+  hâlâ çalışıyor. Onu Ctrl+C ile kapat ya da farklı bir port seç:
+      python -m hizliaktar telefon --port 50508
+```
+
+Bu, projede **yapay zekânın yazdığı kodun testlerden geçmesine rağmen gerçek
+kullanımda bozulduğu** tek örnek oldu ve iyi bir ders verdi: testler aynı
+süreç içinde `port=0` kullandığı için iki ayrı sürecin çakışması hiç
+denenmemişti. Düzeltmeyle birlikte bu senaryo için de test yazdım
+(`PortConflictTest`, `ReceiverPortConflictTest`). Aynı hata dosya alıcısında
+da vardı; iki alıcı aynı portta sessizce çalışabiliyordu.
+
+Yan çıktı olarak iki küçük kusur daha düzeltildi: port dolu olduğunda soketin
+sızması ve anahtar hatası mesajının sebebi açıklamaması (artık "portal
+yeniden başlatıldı" ve "birden fazla portal çalışıyor" ihtimallerini sayıyor).
+Ayrıca anahtar yalnızca çereze değil sayfaya da gömülüyor; bazı uygulama içi
+tarayıcılar çerez tutmadığı için bu, akışı daha dayanıklı hale getirdi.
+
+## 4d. Portalın yükleme hatası
+
 Bu turda bulunan bir kusur daha: portal, reddedilen bir yüklemede istek
 gövdesini okumadan hata dönüyordu. İstemci göndermeye devam ettiği için
 bağlantı sıfırlanıyor ve telefon hata mesajını hiç görmüyordu. Çözüm, hata

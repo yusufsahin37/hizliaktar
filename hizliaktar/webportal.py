@@ -44,7 +44,7 @@ import sys
 import urllib.parse
 from typing import List, Optional, Tuple
 
-from .protocol import CHUNK_SIZE, DEFAULT_HTTP_PORT
+from .protocol import CHUNK_SIZE, DEFAULT_HTTP_PORT, set_address_reuse
 from .transfer import PART_SUFFIX, human_bytes, sanitize_rel, unique_path
 
 COOKIE_NAME = "hzk"
@@ -130,6 +130,8 @@ _PAGE = """<!DOCTYPE html>
   <footer>Yerel ağ üzerinden çalışır · dosyalar internete çıkmaz</footer>
 </div>
 <script>
+// Erişim anahtarı sayfaya gömülü: çerez tutulmasa bile istekler geçer.
+const ANAHTAR = "__KEYQUERY__";
 const drop = document.getElementById('drop');
 const picker = document.getElementById('picker');
 const camera = document.getElementById('camera');
@@ -151,7 +153,7 @@ function upload(file){
   const bar = row.querySelector('.bar i'), st = row.querySelector('.st');
   const xhr = new XMLHttpRequest();
   bekleyen++;
-  xhr.open('PUT', '/yukle/' + encodeURIComponent(file.name));
+  xhr.open('PUT', '/yukle/' + encodeURIComponent(file.name) + ANAHTAR);
   xhr.upload.onprogress = e => {
     if (!e.lengthComputable) return;
     bar.style.width = (e.loaded / e.total * 100) + '%';
@@ -290,17 +292,31 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             remaining -= len(chunk)
         return True
 
-    def _deny(self) -> None:
-        """PIN varsa tarayıcıya parola sor, yoksa düz reddet."""
+    def _deny(self, wrong_key: bool = False) -> None:
+        """PIN varsa tarayıcıya parola sor, yoksa açıklayıcı biçimde reddet."""
         drained = self._drain_body()
-        if self.pin:
+        if self.pin and not wrong_key:
             body = "Parola gerekli.\n".encode("utf-8")
             self.send_response(401)
             self.send_header("WWW-Authenticate", 'Basic realm="HizliAktar"')
+        elif wrong_key:
+            # Anahtar gönderildi ama tutmadı. En sık iki sebebi var; ikisi de
+            # kullanıcının bilgisayarda göreceği şeylerle ilgili olduğu için
+            # mesajda açıkça yazılır.
+            body = (
+                "Erişim anahtarı geçersiz.\n\n"
+                "Muhtemel sebepler:\n"
+                "  1) Portal yeniden başlatıldı. Anahtar her başlatmada değişir;\n"
+                "     bilgisayardaki YENİ QR kodu okut.\n"
+                "  2) Bilgisayarda birden fazla portal çalışıyor. Hepsini Ctrl+C\n"
+                "     ile kapat, tek bir tane başlat.\n"
+            ).encode("utf-8")
+            self.send_response(403)
         else:
             body = (
-                "Erişim anahtarı gerekli. Bilgisayardaki QR kodu okut "
-                "ya da adresi oradaki gibi tam yaz.\n"
+                "Erişim anahtarı gerekli.\n\n"
+                "Bilgisayardaki QR kodu okut ya da adresi oradaki gibi\n"
+                "anahtarıyla birlikte tam yaz.\n"
             ).encode("utf-8")
             self.send_response(403)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -314,7 +330,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     # --- yanıt yardımcıları -------------------------------------------
 
-    def _send(self, code: int, body: bytes, ctype: str = "text/plain; charset=utf-8") -> None:
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        ctype: str = "text/plain; charset=utf-8",
+        extra_headers: Optional[List[Tuple[str, str]]] = None,
+    ) -> None:
         # Hata durumunda istek gövdesi henüz okunmamış olabilir (ör. reddedilen
         # bir yükleme); yanıtın istemciye ulaşabilmesi için önce boşaltılır.
         drained = self._drain_body() if code >= 400 else True
@@ -322,6 +344,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in extra_headers or ():
+            self.send_header(name, value)
         if not drained:
             self.send_header("Connection", "close")
             self.close_connection = True
@@ -329,16 +353,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _redirect_with_cookie(self) -> None:
-        """Anahtarı çereze taşıyıp adresi temizler."""
-        self.send_response(302)
-        self.send_header("Location", "/")
-        self.send_header(
-            "Set-Cookie",
-            f"{COOKIE_NAME}={self.token}; Path=/; Max-Age=86400; SameSite=Lax",
-        )
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+    def _cookie_header(self) -> List[Tuple[str, str]]:
+        """Anahtarı çereze yazan başlık (varsa)."""
+        if not self.token:
+            return []
+        return [
+            (
+                "Set-Cookie",
+                f"{COOKIE_NAME}={self.token}; Path=/; Max-Age=86400; SameSite=Lax",
+            )
+        ]
 
     def _listing(self) -> List[Tuple[str, int]]:
         items: List[Tuple[str, int]] = []
@@ -352,11 +376,18 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def _index(self) -> bytes:
         files = self._listing()
+        # Anahtar hem çereze yazılır hem de sayfaya gömülür. Bazı uygulama
+        # içi tarayıcılar çerez tutmaz; gömülü anahtar sayesinde indirme
+        # bağlantıları ve yükleme istekleri o durumda da çalışır.
+        suffix = f"?k={urllib.parse.quote(self.token)}" if self.token else ""
         if files:
             rows = "".join(
-                '<li><span class="nm"><a href="/indir/{q}">{n}</a></span>'
+                '<li><span class="nm"><a href="/indir/{q}{k}">{n}</a></span>'
                 '<span class="sz">{s}</span></li>'.format(
-                    q=urllib.parse.quote(name), n=html.escape(name), s=human_bytes(size)
+                    q=urllib.parse.quote(name),
+                    k=suffix,
+                    n=html.escape(name),
+                    s=human_bytes(size),
                 )
                 for name, size in files
             )
@@ -368,6 +399,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             .replace("__COUNT__", str(len(files)))
             .replace("__OPEN__", "" if self.allow_upload else "open")
             .replace("__DIRNAME__", html.escape(self.root.name or str(self.root)))
+            .replace("__KEYQUERY__", suffix)
         )
         return page.encode("utf-8")
 
@@ -382,17 +414,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         query_token = (query.get("k") or [None])[0]
 
         if not self._authorized(query_token):
-            self._deny()
-            return
-
-        # Anahtar adreste geldiyse çereze taşı ve adresi temizle
-        if query_token and self.token and parsed.path in ("/", "/index.html"):
-            self._redirect_with_cookie()
+            self._deny(wrong_key=bool(query_token or self._cookie_token()))
             return
 
         path = parsed.path
         if path in ("/", "/index.html"):
-            self._send(200, self._index(), "text/html; charset=utf-8")
+            # Anahtar adreste geldiyse çereze de yazılır; sonraki isteklerde
+            # adres çubuğunda anahtar olmasa da çalışsın.
+            self._send(
+                200,
+                self._index(),
+                "text/html; charset=utf-8",
+                extra_headers=self._cookie_header() if query_token else None,
+            )
             return
         if path == "/qr.svg":
             self._send(200, self._qr_svg(), "image/svg+xml; charset=utf-8")
@@ -488,8 +522,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_PUT(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(parsed.query)
-        if not self._authorized((query.get("k") or [None])[0]):
-            self._deny()
+        query_token = (query.get("k") or [None])[0]
+        if not self._authorized(query_token):
+            self._deny(wrong_key=bool(query_token or self._cookie_token()))
             return
         if not self.allow_upload:
             self._send(403, "Gönderim kapalı\n".encode("utf-8"))
@@ -557,7 +592,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    #: Windows'ta SO_REUSEADDR ikinci bir sürecin aynı porta sessizce
+    #: bağlanmasına izin verir; bunu istemiyoruz (bkz. set_address_reuse).
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:
+        set_address_reuse(self.socket)
+        super().server_bind()
 
     def __init__(self, addr, handler, root, pin, token, allow_upload):
         super().__init__(addr, handler)
@@ -609,6 +650,12 @@ def run_portal(
         server = create_portal(directory, port, pin, allow_upload, bind, token)
     except OSError as exc:
         print(f"Portal açılamadı: {exc}", file=sys.stderr)
+        print(
+            f"\n  {port} portu kullanımda görünüyor. Muhtemelen başka bir portal\n"
+            "  hâlâ çalışıyor. Onu Ctrl+C ile kapat ya da farklı bir port seç:\n"
+            f"      python -m hizliaktar telefon --port {port + 1}\n",
+            file=sys.stderr,
+        )
         return 2
 
     url = portal_url(server)

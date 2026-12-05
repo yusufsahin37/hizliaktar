@@ -414,6 +414,10 @@ Aynı Wi-Fi ağındaki herkes alıcınıza bağlanmayı deneyebilir. Alınan ön
   dosya sayısı ve boyut gösterilip onay istenir.
 - **Kaynak sınırları.** Kontrol mesajları ve veri parçaları için üst sınır
   vardır; kötü niyetli bir istemci belleği şişiremez.
+- **Sessiz port çakışması yok.** Windows'ta `SO_REUSEADDR` iki sürecin aynı
+  portu paylaşmasına izin verir; bu durumda istekler rastgele dağılır ve
+  anlaşılmaz hatalar çıkar. Bu yüzden Windows'ta `SO_EXCLUSIVEADDRUSE`
+  kullanılır: ikinci bir portal ya da alıcı açık bir hata verir.
 - **İsteğe bağlı AES-256-GCM.** Her parça kendi doğrulama etiketiyle gelir;
   değiştirilmiş bir parça çözülemez. Oturum anahtarı PIN *ve* nonce'dan
   türetilir, yani her bağlantıda farklıdır. Nonce sayaç tabanlıdır ve asla

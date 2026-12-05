@@ -152,14 +152,26 @@ class TokenPortalTest(PortalTestCase):
             self.request("/?k=yanlis")
         self.assertEqual(ctx.exception.code, 403)
 
-    def test_key_in_url_sets_cookie_and_redirects(self) -> None:
-        # urllib, yönlendirmeyi izlemeyi reddettiğimizde 302'yi hata olarak
-        # bildirir; başlıklar yine istisnanın üzerinden okunur.
+    def test_key_in_url_serves_page_and_sets_cookie(self) -> None:
+        """Anahtar adreste gelirse sayfa doğrudan sunulur ve çerez kurulur."""
+        response = self.request("/?k=TestAnahtar123")
+        self.assertEqual(response.status, 200)
+        self.assertIn(f"{COOKIE_NAME}=TestAnahtar123", response.headers["Set-Cookie"])
+
+    def test_key_embedded_in_page(self) -> None:
+        """Çerez tutulmasa bile sayfadaki istekler çalışsın diye anahtar gömülür."""
+        body = self.request("/?k=TestAnahtar123").read().decode("utf-8")
+        self.assertIn("?k=TestAnahtar123", body)
+
+    def test_wrong_key_message_mentions_restart(self) -> None:
+        """Anahtar yanlışsa mesaj sebebi açıklamalı (yeniden başlatma / çift portal)."""
         with self.assertRaises(urllib.error.HTTPError) as ctx:
-            self.request("/?k=TestAnahtar123", follow=False)
-        self.assertEqual(ctx.exception.code, 302)
-        self.assertEqual(ctx.exception.headers["Location"], "/")
-        self.assertIn(f"{COOKIE_NAME}=TestAnahtar123", ctx.exception.headers["Set-Cookie"])
+            self.request("/?k=eskiAnahtar")
+        self.assertEqual(ctx.exception.code, 403)
+        body = ctx.exception.read().decode("utf-8")
+        self.assertIn("geçersiz", body)
+        self.assertIn("yeniden başlat", body)
+        self.assertIn("birden fazla portal", body)
 
     def test_cookie_grants_access(self) -> None:
         response = self.request("/", headers=self.cookie_header("TestAnahtar123"))
@@ -224,6 +236,44 @@ class ReadOnlyPortalTest(PortalTestCase):
     def test_page_has_no_upload_area(self) -> None:
         body = self.request("/").read().decode("utf-8")
         self.assertNotIn("Dosya seç ve gönder", body)
+
+
+class PortConflictTest(unittest.TestCase):
+    """İki portal aynı portu paylaşmamalı.
+
+    Windows'ta SO_REUSEADDR ikinci sürecin aynı porta sessizce bağlanmasına
+    izin veriyordu; istekler iki portal arasında rastgele dağılıyor ve
+    kullanıcı "erişim anahtarı geçersiz" hatası alıyordu. İkinci portal
+    artık açık bir hata vermeli.
+    """
+
+    def test_second_portal_on_same_port_fails(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        first = create_portal(tmp.name, port=0)
+        self.addCleanup(first.server_close)
+        port = first.server_address[1]
+
+        with self.assertRaises(OSError):
+            create_portal(tmp.name, port=port)
+
+
+class ReceiverPortConflictTest(unittest.TestCase):
+    """Aynı mantık dosya alıcısı için de geçerli."""
+
+    def test_second_receiver_on_same_port_fails(self) -> None:
+        from hizliaktar.receiver import Receiver
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        first = Receiver(dest=tmp.name, port=0, announce=False)
+        port = first.start()
+        self.addCleanup(first.stop)
+
+        second = Receiver(dest=tmp.name, port=port, announce=False)
+        with self.assertRaises(OSError):
+            second.start()
+        second.stop()
 
 
 class TokenTest(unittest.TestCase):
