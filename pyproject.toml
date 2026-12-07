@@ -9,6 +9,7 @@ description = "Aynı Wi-Fi ağındaki cihazlar arasında kablosuz, hızlı ve g�
 readme = "README.md"
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
+authors = [{ name = "Yusuf Emin ŞAHİN" }]
 keywords = ["dosya-aktarimi", "lan", "wifi", "file-transfer", "p2p", "airdrop"]
 classifiers = [
     "Development Status :: 4 - Beta",
