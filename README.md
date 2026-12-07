@@ -92,7 +92,7 @@ HızlıAktar bu yolu kullanır. Üç tasarım hedefi vardır:
 ### Adımlar
 
 ```bash
-git clone https://github.com/yusufsahin37/hizliaktar.git
+git clone https://github.com/<kullanici_adiniz>/hizliaktar.git
 cd hizliaktar
 python -m hizliaktar --help
 ```
